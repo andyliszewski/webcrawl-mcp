@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Security
 - **Page fetches are limited to public addresses (SSRF).** `fetch_url` followed any URL or redirect, including to localhost, the LAN and cloud metadata endpoints. Hosts are now resolved and checked when the connection is opened, on every redirect, and the connection goes to the address that was checked. **Behavior change:** set `ALLOW_PRIVATE_NETWORKS=true` to scrape local addresses. Proxy environment variables are ignored for page fetches unless that flag is set.
 - **A long `Retry-After` no longer stalls later calls.** A request to a domain whose `Retry-After` outlasts the timeout now fails at once with a `429` transport error instead of sleeping for the full period. Non-finite values are ignored.
@@ -34,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public release.
 
-[Unreleased]: https://github.com/andyliszewski/webcrawl-mcp/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/andyliszewski/webcrawl-mcp/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/andyliszewski/webcrawl-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/andyliszewski/webcrawl-mcp/releases/tag/v0.1.0
 [#1]: https://github.com/andyliszewski/webcrawl-mcp/issues/1

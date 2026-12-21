@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "webcrawl-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lightweight MCP server for web scraping, search, and crawling — local-first with optional Firecrawl fallback"
 authors = [{name = "Andy Liszewski"}]
 readme = "README.md"
