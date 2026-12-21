@@ -443,3 +443,24 @@ def scraper_response(status: int, text: str = "", headers=None):
     from tests.conftest import FakeResponse
 
     return FakeResponse(status, text=text, headers=headers)
+
+
+@pytest.mark.parametrize("value", ["inf", "-inf", "nan"])
+def test_parse_retry_after_non_finite_returns_none(value):
+    assert _parse_retry_after(value) is None
+
+
+async def test_pending_retry_after_surfaces_as_429_without_a_request(
+    queue_responses, monkeypatch
+):
+    async def pending(url, max_wait=None):
+        raise scraper.RetryAfterPending("test.local", 3600.0)
+
+    monkeypatch.setattr(scraper.rate_limiter, "wait_if_needed", pending)
+    queue_responses.append(scraper_response(200, HTML))
+
+    with pytest.raises(TransportError) as exc:
+        await scraper.scrape(URL, timeout=2)
+    assert exc.value.status_code == 429
+    assert exc.value.retry_after == 3600.0
+    assert len(queue_responses) == 1  # nothing was sent

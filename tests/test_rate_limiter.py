@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import time
 
-from webcrawl_mcp.rate_limiter import RateLimiter
+import pytest
+
+from webcrawl_mcp.rate_limiter import RateLimiter, RetryAfterPending
 
 URL = "http://example.com/page"
 
@@ -49,3 +51,15 @@ async def test_retry_after_gate_enforced_then_cleared():
     start = time.time()
     await limiter.wait_if_needed(URL)
     assert time.time() - start < 0.04
+
+
+async def test_retry_after_longer_than_max_wait_fails_fast_and_keeps_gate():
+    limiter = RateLimiter(delay=0.0)
+    limiter.set_retry_after(URL, 3600)
+
+    start = time.time()
+    for _ in range(2):  # the second call shows the gate was not consumed
+        with pytest.raises(RetryAfterPending) as exc:
+            await limiter.wait_if_needed(URL, max_wait=2)
+        assert 3590 < exc.value.remaining <= 3600
+    assert time.time() - start < 1.0

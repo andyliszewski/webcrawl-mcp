@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 import httpx
 import pytest
 
@@ -22,6 +24,10 @@ class FakeResponse:
         self.status_code = status_code
         self.text = text
         self.headers = headers or {}
+        self.url = "http://test.local/"
+
+    async def aiter_bytes(self):  # noqa: ANN201 - test code
+        yield self.text.encode()
 
     def raise_for_status(self) -> None:
         if self.status_code >= 400:
@@ -33,7 +39,7 @@ class FakeResponse:
 
 
 class FakeAsyncClient:
-    """Pops queued FakeResponses on each .get() call."""
+    """Pops queued FakeResponses on each .stream() call."""
 
     def __init__(self, responses: list[FakeResponse]) -> None:
         # Share the queue so multiple clients (one per fetch_url call) drain
@@ -47,11 +53,12 @@ class FakeAsyncClient:
     async def __aexit__(self, *exc) -> bool:  # noqa: ANN001 - test code
         return False
 
-    async def get(self, url: str, **kwargs) -> FakeResponse:  # noqa: ANN003
+    @asynccontextmanager
+    async def stream(self, method: str, url: str, **kwargs):  # noqa: ANN003 ANN201
         self.calls.append(url)
         if not self._responses:
             raise RuntimeError("FakeAsyncClient: no more queued responses")
-        return self._responses.pop(0)
+        yield self._responses.pop(0)
 
 
 @pytest.fixture
@@ -120,7 +127,7 @@ def _reset_state(monkeypatch):
     rate_limiter._last_request.clear()
     rate_limiter._retry_after.clear()
 
-    async def _noop_wait(url: str) -> None:
+    async def _noop_wait(url: str, max_wait: float | None = None) -> None:
         return None
 
     monkeypatch.setattr(rate_limiter, "wait_if_needed", _noop_wait)
@@ -134,6 +141,7 @@ def _reset_flags(monkeypatch):
 
     monkeypatch.delenv("FALLBACK_ON_TRANSPORT_ERROR", raising=False)
     monkeypatch.delenv("POLITE_MODE", raising=False)
+    monkeypatch.delenv("ALLOW_PRIVATE_NETWORKS", raising=False)
     yield
 
 

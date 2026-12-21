@@ -9,6 +9,14 @@ from urllib.parse import urlparse
 DEFAULT_RATE_LIMIT_DELAY = float(os.environ.get("RATE_LIMIT_DELAY", "1.0"))
 
 
+class RetryAfterPending(Exception):
+    """Raised when a domain's Retry-After outlasts the caller's max_wait."""
+
+    def __init__(self, domain: str, remaining: float) -> None:
+        super().__init__(f"{domain} asked for {remaining:.0f}s more before a retry")
+        self.remaining = remaining
+
+
 class RateLimiter:
     """Per-domain rate limiter with configurable delay."""
 
@@ -28,7 +36,7 @@ class RateLimiter:
         parsed = urlparse(url)
         return parsed.netloc.lower()
 
-    async def wait_if_needed(self, url: str) -> None:
+    async def wait_if_needed(self, url: str, max_wait: float | None = None) -> None:
         """Wait if necessary to respect rate limit for domain.
 
         Same-domain callers are serialized via a per-domain lock; without it,
@@ -37,6 +45,12 @@ class RateLimiter:
 
         Args:
             url: URL about to be requested
+            max_wait: Longest Retry-After wait to sit through, in seconds
+                (None for no limit)
+
+        Raises:
+            RetryAfterPending: If the Retry-After wait is longer than max_wait.
+                The gate stays in place for later calls.
         """
         domain = self._get_domain(url)
         lock = self._locks.setdefault(domain, asyncio.Lock())
@@ -45,6 +59,8 @@ class RateLimiter:
             # Check for Retry-After
             if domain in self._retry_after:
                 wait_time = self._retry_after[domain] - time.time()
+                if max_wait is not None and wait_time > max_wait:
+                    raise RetryAfterPending(domain, wait_time)
                 if wait_time > 0:
                     print(
                         f"[webcrawl] rate limit: waiting {wait_time:.1f}s (Retry-After) for {domain}",

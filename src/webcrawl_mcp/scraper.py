@@ -1,5 +1,6 @@
 """URL fetching and content extraction."""
 
+import math
 import os
 import sys
 from asyncio import sleep as _async_sleep
@@ -11,11 +12,13 @@ import trafilatura
 from markdownify import markdownify as md
 
 from webcrawl_mcp.cache import cache
-from webcrawl_mcp.rate_limiter import rate_limiter
+from webcrawl_mcp.netguard import build_transport
+from webcrawl_mcp.rate_limiter import RetryAfterPending, rate_limiter
 from webcrawl_mcp.firecrawl import is_configured as firecrawl_configured, scrape_with_firecrawl
 
 DEFAULT_TIMEOUT = int(os.environ.get("REQUEST_TIMEOUT", "30"))
 MIN_CONTENT_LENGTH = 200
+MAX_RESPONSE_BYTES = int(os.environ.get("MAX_RESPONSE_BYTES", str(10 * 1024 * 1024)))
 
 # Status codes that route to the transport-fallback branch (see Issue #1).
 TRANSPORT_FALLBACK_STATUSES = frozenset({403, 429, 503})
@@ -60,10 +63,15 @@ class TransportError(Exception):
         url: str,
         retry_after: float | None = None,
     ) -> None:
-        super().__init__(f"transport error {status_code} for {url}")
+        detail = f" (retry after {retry_after:.0f}s)" if retry_after is not None else ""
+        super().__init__(f"transport error {status_code} for {url}{detail}")
         self.status_code = status_code
         self.url = url
         self.retry_after = retry_after
+
+
+class ResponseTooLargeError(httpx.RequestError):
+    """Raised when a response body exceeds MAX_RESPONSE_BYTES."""
 
 
 def _is_low_quality(content: str | None) -> bool:
@@ -78,12 +86,14 @@ def _is_low_quality(content: str | None) -> bool:
 def _parse_retry_after(value: str) -> float | None:
     """Parse Retry-After header value as seconds.
 
-    HTTP-date format is intentionally not supported; returns None for it.
+    HTTP-date format is intentionally not supported; returns None for it, and
+    for "inf" and "nan", which float() would otherwise accept.
     """
     try:
-        return float(value)
+        seconds = float(value)
     except ValueError:
         return None
+    return seconds if math.isfinite(seconds) else None
 
 
 def _fallback_on_transport_error() -> bool:
@@ -94,6 +104,25 @@ def _fallback_on_transport_error() -> bool:
 def _polite_mode() -> bool:
     """Read POLITE_MODE env flag (default true)."""
     return os.environ.get("POLITE_MODE", "true").lower() != "false"
+
+
+async def _read_text(response: httpx.Response) -> str:
+    """Read a streamed body as text, stopping at MAX_RESPONSE_BYTES.
+
+    Counts decoded bytes, so a small compressed body can't expand past the limit.
+    """
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body += chunk
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ResponseTooLargeError(
+                f"response from {response.url} exceeds {MAX_RESPONSE_BYTES} bytes"
+            )
+
+    # Let httpx pick the charset, as it does for response.text.
+    content_type = response.headers.get("Content-Type")
+    headers = {"Content-Type": content_type} if content_type else None
+    return httpx.Response(200, headers=headers, content=bytes(body)).text
 
 
 async def fetch_url(url: str, timeout: int = DEFAULT_TIMEOUT) -> str:
@@ -108,19 +137,27 @@ async def fetch_url(url: str, timeout: int = DEFAULT_TIMEOUT) -> str:
 
     Raises:
         TransportError: For statuses in TRANSPORT_FALLBACK_STATUSES; carries
-            status_code and retry_after.
+            status_code and retry_after. Also raised as a 429, without a
+            request, while an earlier Retry-After outlasts the timeout.
+        BlockedAddressError: If the URL or a redirect leads to a non-public address.
+        ResponseTooLargeError: If the body exceeds MAX_RESPONSE_BYTES.
         httpx.HTTPError: For other request failures.
     """
-    await rate_limiter.wait_if_needed(url)
+    try:
+        await rate_limiter.wait_if_needed(url, max_wait=timeout)
+    except RetryAfterPending as err:
+        raise TransportError(429, url, retry_after=err.remaining) from err
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
+    async with (
+        httpx.AsyncClient(transport=build_transport()) as client,
+        client.stream(
+            "GET",
             url,
             timeout=timeout,
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,
-        )
-
+        ) as response,
+    ):
         rate_limiter.record_request(url)
 
         retry_after: float | None = None
@@ -140,7 +177,7 @@ async def fetch_url(url: str, timeout: int = DEFAULT_TIMEOUT) -> str:
             )
 
         response.raise_for_status()
-        return response.text
+        return await _read_text(response)
 
 
 def extract_with_trafilatura(html: str, url: str) -> str | None:

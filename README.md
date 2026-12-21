@@ -95,9 +95,19 @@ All optional:
 | `FIRECRAWL_API_KEY` | *(unset)* | If set, enables Firecrawl fallback for low-quality extractions. **Leave unset for a fully free setup.** |
 | `FIRECRAWL_API_URL` | `https://api.firecrawl.dev/v1` | Firecrawl endpoint |
 | `FALLBACK_ON_TRANSPORT_ERROR` | `false` | If `true` **and** `FIRECRAWL_API_KEY` is set, route bot-blocked statuses (`403`, `429`, `503`) to Firecrawl instead of raising. Opt-in. |
+| `ALLOW_PRIVATE_NETWORKS` | `false` | If `true`, allow fetching localhost, LAN and other non-public addresses. See [Network safety](#network-safety). |
+| `MAX_RESPONSE_BYTES` | `10485760` | Largest page body to read, after decompression. Bigger responses raise an error. |
 | `POLITE_MODE` | `true` | On a `429` with a parseable `Retry-After`, retry the original request once after the indicated wait (capped at `REQUEST_TIMEOUT`) before falling through. |
 
 Set these inside the `env` block of your MCP config, not in your shell — MCP servers run under the client, not your terminal.
+
+## Network safety
+
+Pages and prompts can steer an agent toward URLs you didn't choose, so by default the server only connects to public addresses. Localhost, private ranges, link-local addresses (including cloud metadata endpoints) and other reserved ranges are refused, and the check is repeated for every redirect.
+
+To scrape a local dev server or something on your LAN, set `ALLOW_PRIVATE_NETWORKS=true`. That turns the protection off for every fetch, so prefer it only while you need it.
+
+Proxy variables such as `HTTPS_PROXY` are ignored for page fetches while the protection is on, because a proxy would do the DNS lookup out of the server's sight. They apply again with `ALLOW_PRIVATE_NETWORKS=true`.
 
 ## Fallback behavior
 

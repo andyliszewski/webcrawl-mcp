@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Page fetches are limited to public addresses (SSRF).** `fetch_url` followed any URL or redirect, including to localhost, the LAN and cloud metadata endpoints. Hosts are now resolved and checked when the connection is opened, on every redirect, and the connection goes to the address that was checked. **Behavior change:** set `ALLOW_PRIVATE_NETWORKS=true` to scrape local addresses. Proxy environment variables are ignored for page fetches unless that flag is set.
+- **A long `Retry-After` no longer stalls later calls.** A request to a domain whose `Retry-After` outlasts the timeout now fails at once with a `429` transport error instead of sleeping for the full period. Non-finite values are ignored.
+- **Response bodies are capped** at `MAX_RESPONSE_BYTES` (default 10 MiB, counted after decompression).
 - **Floor Starlette at `>=1.0.1` (CVE-2026-48710, "BadHost").** Starlette `< 1.0.1` fails to validate the Host header and poisons `request.url.path`, enabling path-based auth bypass in ASGI middleware. It reaches this server transitively via `fastmcp`/`mcp` (which floor it only at `>=0.27`); the resolved version was `0.52.1`. This server runs over stdio (FastMCP default `mcp.run()`), so it has no HTTP listener and the vector is not exploitable as shipped — this is hygiene: an explicit floor so the resolver cannot regress to a vulnerable build, and so a future SSE/HTTP transport does not inherit it. Local environments resolve to Starlette `1.2.1`.
 
 ### Added

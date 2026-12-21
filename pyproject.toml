@@ -29,7 +29,10 @@ dependencies = [
     # transitively via fastmcp/mcp (which only floor it at >=0.27); this
     # explicit floor stops the resolver from regressing to a vulnerable build.
     "starlette>=1.0.1",
-    "httpx>=0.27.0",
+    # Capped: netguard.py swaps the connection pool inside httpx's transport, so
+    # check tests/test_netguard.py before allowing a new minor version.
+    "httpx>=0.27.0,<0.29",
+    "httpcore>=1.0.0,<2",
     "trafilatura>=1.12.0",
     "beautifulsoup4>=4.12.0",
     "markdownify>=0.13.0",
